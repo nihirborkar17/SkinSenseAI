@@ -1,7 +1,7 @@
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException
 from PIL import Image
 import io
-import numpy as np  # ✅ Move import to top
+import numpy as np
 from typing import Optional
 from datetime import datetime
 
@@ -29,10 +29,17 @@ async def predict_skin_condition(
 
         model_analyzer = get_analyzer()
         result = model_analyzer.analyze(pil_image)
-        print("DEBUG result:", result) 
+
+        # ✅ Layer 0: Binary classifier OOD gate (must be FIRST)
+        if result.get("is_ood"):
+            raise HTTPException(
+                status_code=400,
+                detail=result.get("message", "Please upload a clear image of a skin lesion.")
+            )
+
+        # Safe to access these now
         confidence = float(result["confidence"])
         class_name = result["top_class"]
-
         all_probs = {
             item["class"]: item["probability"] / 100.0
             for item in result.get("all_classes", [])
@@ -40,16 +47,11 @@ async def predict_skin_condition(
 
         # ✅ Layer 1: Confidence threshold
         CONFIDENCE_THRESHOLD = 50
-        if confidence < CONFIDENCE_THRESHOLD:  # ✅ Fixed indentation
-            return {
-                "success": False,
-                "is_ood": True,
-                "reason": "low_confidence",
-                "message": "The image does not appear to be a clear dermatological lesion.",
-                "confidence": confidence,
-                "suggested_class": class_name,
-                "recommendation": "Please upload a clearer image or consult a dermatologist directly."
-            }
+        if confidence < CONFIDENCE_THRESHOLD:
+            raise HTTPException(
+                status_code=400,
+                detail="The image does not appear to be a clear dermatological lesion. Please upload a clearer image."
+            )
 
         # ✅ Layer 2: Entropy check
         probs_array = np.array(list(all_probs.values()))
@@ -57,15 +59,10 @@ async def predict_skin_condition(
         ENTROPY_THRESHOLD = 1.5
 
         if entropy > ENTROPY_THRESHOLD:
-            return {
-                "success": False,
-                "is_ood": True,
-                "reason": "high_uncertainty",
-                "message": "The model is uncertain about this image.",
-                "entropy": float(entropy),
-                "confidence": confidence,
-                "recommendation": "Please ensure the image shows a clear skin lesion."
-            }
+            raise HTTPException(
+                status_code=400,
+                detail="The model is uncertain about this image. Please ensure it shows a clear skin lesion."
+            )
 
         # ✅ Layer 3: Top-2 margin check
         sorted_probs = sorted(all_probs.items(), key=lambda x: x[1], reverse=True)
@@ -73,18 +70,10 @@ async def predict_skin_condition(
         MARGIN_THRESHOLD = 0.15
 
         if margin < MARGIN_THRESHOLD:
-            return {
-                "success": False,
-                "is_ood": True,
-                "reason": "ambiguous_prediction",
-                "message": "The model cannot confidently distinguish between multiple conditions.",
-                "top_predictions": {
-                    sorted_probs[0][0]: float(sorted_probs[0][1]),
-                    sorted_probs[1][0]: float(sorted_probs[1][1]),
-                },
-                "margin": float(margin),
-                "recommendation": "Please upload a clearer image showing a distinct lesion."
-            }
+            raise HTTPException(
+                status_code=400,
+                detail="The model cannot confidently distinguish between conditions. Please upload a clearer image."
+            )
 
         # ✅ All checks passed — return prediction
         return {
@@ -113,6 +102,9 @@ async def predict_skin_condition(
                 "processing_time": None
             }
         }
+
+    except HTTPException:
+        raise  # ✅ Let HTTPExceptions pass through untouched
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Prediction failed: {str(e)}")
