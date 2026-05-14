@@ -238,7 +238,6 @@ const AssessmentPage = () => {
     const loadingToast = showToast.loading("Analyzing your image...");
 
     try {
-      // Replace with backend API call
       const formData = new FormData();
       formData.append("consentId", consentData.consentId);
       formData.append("image", images[0].file);
@@ -252,23 +251,52 @@ const AssessmentPage = () => {
         body: formData,
       });
 
-      // Check if response is ok
-      if (!response.ok) {
-        if (response.status === 401) {
-          throw new Error("Session expired. Please log in again.");
-        }
-        throw new Error(`API Error: ${response.status}`);
-      }
+      console.log("Response status:", response.status);
+      console.log("Response ok:", response.ok);
 
       // Parse JSON response
       const result = await response.json();
 
       // Debug what backend returns
       console.log("Analyze API Response:", result);
+      console.log("Result details:", result.details);
+      console.log("Result message:", result.message);
       console.log("Assessment ID from response:", result.data?.assessmentId);
 
       // Dismiss loading toast
       showToast.dismiss(loadingToast);
+
+      // Check if response is ok and handle errors
+      if (!response.ok) {
+        console.log("❌ Error response body:", result);
+        console.log("❌ Status:", response.status);
+        console.log("❌ Details:", result.details);
+        console.log("❌ Original Error:", result.details?.originalError);
+        
+        if (response.status === 401) {
+          showToast.error("Session expired. Please log in again.");
+          return;
+        }
+
+        if (response.status === 400) {
+          const errorMessage = result.error?.details?.originalError || result.error?.message || result.message || result.details?.reason || "Please upload a clear skin lesion image.";
+          console.log("Displaying 400 error:", errorMessage);
+          showToast.warning(errorMessage);
+          return;
+        }
+
+        if (response.status === 500) {
+          const errorMessage = result.error?.details?.originalError || result.error?.message || result.message || "Server error. Please try again.";
+          console.log("Displaying 500 error:", errorMessage);
+          showToast.error(errorMessage);
+          return;
+        }
+
+        const errorMessage = result.error?.details?.originalError || result.error?.message || result.message || `Something went wrong (${response.status})`;
+        console.log("Displaying generic error:", errorMessage);
+        showToast.error(errorMessage);
+        return;
+      }
 
       // Check if analysis was successful
       if (result.success && result.data) {
@@ -287,7 +315,7 @@ const AssessmentPage = () => {
           },
         });
       } else {
-        throw new Error(result.message || "Analysis failed");
+        throw new Error(result.details?.originalError || result.message || "Analysis failed");
       }
     } catch (error) {
       console.error("Analysis error:", error);
@@ -295,12 +323,10 @@ const AssessmentPage = () => {
 
       // User-friendly error messages
       if (error instanceof TypeError && error.message === "Failed to fetch") {
-        showToast.error("Cannot connect to server.");
-      } else if (error instanceof Error) {
-        showToast.error(error.message);
-      } else {
-        showToast.error("An unexpected error occurred. Please try again.");
-      }
+      showToast.error("Cannot connect to server.");
+    } else {
+      showToast.error("An unexpected error occurred. Please try again.");
+    }
     } finally {
       setIsAnalyzing(false);
     }

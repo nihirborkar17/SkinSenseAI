@@ -50,6 +50,23 @@ def predict(image_path: str, checkpoint: str, use_tta: bool, device: str):
     print("  Running inference...\n")
     result = analyzer.analyze(pil_image)
 
+    # ✅ Check binary classifier OOD gate FIRST before accessing any other keys
+    if result.get("is_ood"):
+        return {
+            "success": False,
+            "is_ood": True,
+            "reason": "not_a_lesion",
+            "message": result.get("message", "Please upload a clear image of a skin lesion."),
+            "recommendation": "Ensure the image clearly shows a skin lesion with good lighting."
+        }
+
+    
+    confidence = float(result["confidence"])
+    class_name = result["top_class"]
+    all_probs = {
+        item["class"]: item["probability"] / 100.0
+        for item in result.get("all_classes", [])
+    }
     # ── Print results ──────────────────────────────────────────────────────────
     sev_color = {
         "Low":      "green",
@@ -116,6 +133,16 @@ def predict_for_api(
         use_tta=use_tta,
     )
     result = analyzer.analyze(image_input)
+
+    # ✅ Check binary classifier OOD gate FIRST before accessing any other keys
+    if result.get("is_ood"):
+        return {
+            "success": False,
+            "is_ood": True,
+            "reason": "not_a_lesion",
+            "message": result.get("message", "Please upload a clear image of a skin lesion."),
+            "recommendation": "Ensure the image clearly shows a skin lesion with good lighting."
+        }
 
     return {
         "success": True,

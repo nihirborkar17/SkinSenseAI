@@ -147,6 +147,19 @@ class AIService {
 
       const fastApiResponse = response.data;
 
+      // ✅ Handle OOD rejection from Python before touching prediction
+      if (!fastApiResponse.success || fastApiResponse.is_ood) {
+        throw new AppError(
+          "No clear skin lesion detected. Please try again or consult a dermatologist.",
+          400,
+          {
+            reason: fastApiResponse.reason,
+            confidence: fastApiResponse.confidence,
+            recommendation: fastApiResponse.recommendation,
+          }
+        );
+      }
+
       // Transform FastAPI response to our AIAnalyzeResponse format
       const transformedResponse: AIAnalyzeResponse = {
         success: fastApiResponse.success,
@@ -165,7 +178,6 @@ class AIService {
           model_version:
             fastApiResponse.prediction.top_class || "fastapi-skinnet-v1",
           processing_time: fastApiResponse.metadata?.processing_time || null,
-          // ← REMOVE severity fields from here
         },
       };
 

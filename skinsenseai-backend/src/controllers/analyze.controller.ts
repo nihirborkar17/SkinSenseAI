@@ -15,6 +15,7 @@ import { successResponse } from "../utils/response.utils.js";
 import { logger } from "../utils/logger.utils.js";
 import { AppError } from "../middleware/error.middleware.js";
 import prisma from "../lib/prisma.js";
+import axios from "axios";
 
 /*
     Analyze image controller
@@ -198,10 +199,23 @@ export const analyzeImage = async (
         successResponse(responseData, "Image analysis completed successfully"),
       );
   } catch (error) {
-    // Error Handling
-    logger.error("Analysis failed", error);
-    next(error);
+  logger.error("AI analysis failed", error);
+
+  // ✅ Pass AppErrors directly to Express error handler (preserves status code)
+  if (error instanceof AppError) {
+    return next(error);  // ← next(), not throw
   }
+
+  if (axios.isAxiosError(error)) {
+    return next(new AppError("AI service unavailable", 503));
+  }
+
+  return next(
+    new AppError("An unexpected error occurred during analysis.", 500, {
+      originalError: error instanceof Error ? error.message : "Unknown Error",
+    })
+    );
+    }
 };
 
 /*

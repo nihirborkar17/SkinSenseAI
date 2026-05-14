@@ -19,6 +19,7 @@ from core.dataset import (
     CLASS_NAMES, CLASS_INFO, IDX_TO_LABEL, SEVERITY_LABELS,
 )
 from core.model import load_model, SEVERITY_WEIGHTS
+from core.binary_classifier import LesionBinaryClassifier
 
 
 # ── Image preprocessing ────────────────────────────────────────────────────────
@@ -169,6 +170,12 @@ class SkinAnalyzer:
         self.use_tta   = use_tta
         self.img_size  = img_size
 
+        # Initialize binary classifier
+        self.binary_classifier = LesionBinaryClassifier(
+            model_path="checkpoints/binary_classifier.pth",
+            threshold=0.5
+        )
+
         print(f"  [SkinAnalyzer] Loading {len(checkpoint_paths)} model(s) on {device}...")
         self.models = [load_model(ckpt, device) for ckpt in checkpoint_paths]
         for m in self.models:
@@ -190,6 +197,18 @@ class SkinAnalyzer:
             image_input = Image.open(image_input)
         pil = image_input.convert("RGB")
 
+        # Step 1: Binary gate - check if lesion is detected
+        binary_result = self.binary_classifier.predict(pil)
+        
+        if not binary_result["is_lesion"]:
+            return {
+                "is_ood": True,
+                "is_lesion": False,
+                "lesion_probability": binary_result["lesion_probability"],
+                "message": binary_result["message"]
+            }
+
+        # Step 2: Only run HAM10000 model if lesion detected
         # Run inference (TTA + optional ensemble)
         all_probs = []
         for model in self.models:
